@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>유럽얼굴분석 – (실측)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root{ --hud:#00e5ff; --accent:#7c3aed; --bg:#05060a }
+  html,body{height:100%}
+  body{background:radial-gradient(1200px 800px at 50% -20%, #0b0e1a 0%, #05060a 40%, #02030a 70%); color:#dbeafe}
+  .vignette:before{content:""; position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(60% 60% at 50% 45%, transparent 0%, rgba(0,0,0,.22) 58%, rgba(0,0,0,.75) 100%)}
+  .chromatic{position:absolute; inset:-2px; box-shadow:0 0 0 1px #00e5ff, 0 0 20px 2px rgba(0,229,255,.25), 0 0 40px rgba(124,58,237,.25) inset; border-radius:18px; pointer-events:none}
+  .lightbar{position:absolute; inset-inline:0; top:-1px; height:2px; background:linear-gradient(90deg, transparent, var(--hud), transparent); filter:drop-shadow(0 0 6px var(--hud)); opacity:.7}
+  .neon-btn{position:relative; border:1px solid rgba(0,229,255,.4); background:linear-gradient(180deg, rgba(2,6,23,.8), rgba(2,6,23,.4));
+    border-radius:12px; padding:.5rem .75rem; font-weight:700; transition:transform .15s ease, box-shadow .25s ease, border-color .25s ease}
+  .neon-btn:hover{transform:translateY(-1px); border-color:rgba(0,229,255,.9); box-shadow:0 0 18px 0 rgba(0,229,255,.35)}
+  .neon-btn:disabled{opacity:.45; filter:grayscale(.5)}
+  #stage{ position:relative; width:100%; max-width:980px; margin:0 auto; aspect-ratio:4/5 }
+  canvas{ display:block; width:100%; height:100%; image-rendering:auto }
+  .scan-grid{position:absolute; inset:0; pointer-events:none; opacity:.16; background:
+    linear-gradient(transparent 31px, rgba(124,58,237,.6) 32px),
+    linear-gradient(90deg, transparent 31px, rgba(124,58,237,.6) 32px);
+    background-size:32px 32px; filter:drop-shadow(0 0 6px rgba(124,58,237,.9));}
+  .scan-sweep{position:absolute; inset:0; pointer-events:none; opacity:0; transform:translateY(-110%);
+    background:linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(0,229,255,.33) 34%, rgba(255,255,255,0) 64%);
+    mix-blend-mode:screen; mask-image:linear-gradient(180deg, transparent 0%, black 10%, black 90%, transparent 100%)}
+  .timecode{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; letter-spacing:.04em}
+  .scan-progress{position:absolute; right:10px; top:10px; font:700 12px/1.1 ui-monospace,monospace;
+    background:rgba(0,0,0,.45); padding:.35rem .5rem; border-radius:8px; border:1px solid rgba(0,229,255,.35)}
+  .scan-progress .bar{height:3px; background:rgba(0,229,255,.25); border-radius:9999px; overflow:hidden; margin-top:.35rem}
+  .scan-progress .bar > i{display:block; height:100%; width:0%; background:linear-gradient(90deg, rgba(124,58,237,.7), rgba(0,229,255,.9)); box-shadow:0 0 10px rgba(0,229,255,.5)}
+  .jc{animation:jc .45s steps(2) 2}
+  @keyframes jc{0%{transform:translate(0,0) scale(1)}30%{transform:translate(-2px,1px) scale(1.01) filter:saturate(1.2) contrast(1.15)}60%{transform:translate(3px,-1px) scale(1.005) filter:hue-rotate(8deg)}100%{transform:translate(0,0) scale(1)}}
+  .pulse-dot{ width:10px; height:10px; border-radius:9999px; background:#22c55e; box-shadow:0 0 0 0 rgba(34,197,94,.7); animation:pulse 1.5s infinite }
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.7)}70%{box-shadow:0 0 0 10px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+  @media print{ .no-print{display:none!important} body{background:white;color:black} }
+</style>
+</head>
+<body class="vignette">
+<header class="max-w-7xl mx-auto px-4 py-6">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <div class="uppercase tracking-[.12em] text-cyan-200/80 text-sm">EUROPEAN FACIAL METRICS</div>
+      <h1 class="text-2xl md:text-3xl font-black tracking-tight text-cyan-100">우주선 HUD 스캔(10초) – 렌즈플레어 + 500자 리포트 + 2단계 GPT 프롬프트(실측)</h1>
+      <p class="text-cyan-200/80 mt-1">정면 사진 업로드 → 시네마틱 스캔(10s) → 타겟 마킹 & 수치 → 3종 500자 요약 → 2단계 GPT 프롬프트(1500자, 실측)</p>
+    </div>
+    <div class="flex items-center gap-2 no-print">
+      <span class="text-xs font-bold px-2 py-1 border border-cyan-400/40 rounded-full bg-slate-900/50">Client-side</span>
+      <span class="text-xs font-bold px-2 py-1 border border-cyan-400/40 rounded-full bg-slate-900/50">FaceMesh</span>
+      <span class="text-xs font-bold px-2 py-1 border border-cyan-400/40 rounded-full bg-slate-900/50">HUD FX</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 pb-16 grid lg:grid-cols-3 gap-6">
+  <!-- Controls -->
+  <section class="lg:col-span-1 space-y-4">
+    <div class="relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-lg no-print">
+      <div class="chromatic rounded-2xl"></div>
+      <h2 class="font-bold text-cyan-100">1) 사진 업로드</h2>
+      <label id="dropzone" class="mt-3 block cursor-pointer rounded-xl border-2 border-dashed border-cyan-400/30 hover:border-cyan-300/60 transition p-6 text-center">
+        <input id="fileInput" type="file" accept="image/*" class="hidden"/>
+        <div class="flex flex-col items-center gap-2 text-cyan-50/80">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 15a4 4 0 014-4h1m7 0h1a4 4 0 014 4m-7-5V3m0 0l-3 3m3-3l3 3M3 15v6h18v-6a4 4 0 00-4-4H7a4 4 0 00-4 4z"/></svg>
+          <p class="text-sm">이미지 파일을 선택하거나 여기로 드래그하세요</p>
+        </div>
+      </label>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <button id="btnScan" class="neon-btn text-sm" disabled>스캔 & 분석(10s)</button>
+        <button id="btnReset" class="neon-btn text-sm">초기화</button>
+        <button id="btnToggleHud" class="neon-btn col-span-2 text-sm">HUD 토글</button>
+      </div>
+      <div class="mt-4 text-xs text-cyan-200/60">* 모든 처리는 브라우저 내에서만 수행됩니다.</div>
+    </div>
+
+    <!-- 2) AI 분석 챗봇 -->
+    <div class="relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-lg">
+      <div class="chromatic rounded-2xl"></div>
+      <h2 class="font-bold text-cyan-100">2) AI 분석 챗봇</h2>
+      <p class="text-sm text-cyan-200/80 mb-3">원하는 분석 챗봇을 선택하세요. 새 창에서 열립니다.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-687608284b58819197bae1e8b2443912-bijeuniseu-aieolgulbunseogsimri-lv-max"
+           class="neon-btn inline-flex items-center justify-between"><span>비즈니스 얼굴분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-6897e6136e748191af43bb72d92d1fb2-yureob-eolguleneoji-ai-injeung"
+           class="neon-btn inline-flex items-center justify-between"><span>유럽 얼굴에너지 AI 인증</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-6886cc014d608191996e5df8dafb3c1a-yureobhyeong-eolgul-simceungbunseog-ai"
+           class="neon-btn inline-flex items-center justify-between"><span>유럽형 얼굴심층분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-68313be07a64819186b799e4b7d80d75-aieolgulbunseog-kids-class"
+           class="neon-btn inline-flex items-center justify-between"><span>어린이 AI얼굴분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-683153345fa48191a3eb21d47b1a936a-aihyeongsangyihag-geongangbunseog"
+           class="neon-btn inline-flex items-center justify-between"><span>AI 형상의학 분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-683079691f748191a7b2ec733e0c33f6-segsyueol-weding-eolgulbunseogsimri-2jong-habbon"
+           class="neon-btn inline-flex items-center justify-between"><span>섹슈얼 웨딩 얼굴분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-684d66b261d0819198bd1e20a3aa28fa-minyeoseonghyeong-aibunseoggi"
+           class="neon-btn inline-flex items-center justify-between"><span>미녀 성형 얼굴분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-687af9c8077481919f6055fe6075dea1-cojeongmil-fst-destiny-eneojibunseog-maseuteo-lv-max"
+           class="neon-btn inline-flex items-center justify-between"><span>FST운명 에너지분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-6859275cfe748191b815f9bf6c9c3cbc-ai-gwansang-unse"
+           class="neon-btn inline-flex items-center justify-between"><span>AI 길흉분석 인상학</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+        <a target="_blank" rel="noopener"
+           href="https://chatgpt.com/g/g-6831486c7aac8191b7f0485659922e9e-ai-timbilding-eolgulbunseog"
+           class="neon-btn inline-flex items-center justify-between"><span>AI 팀빌딩 조직분석</span><svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M12.293 2.293a1 1 0 011.414 0l4 4A1 1 0 0117 8h-3a1 1 0 110-2h.586L12 3.414V7a1 1 0 11-2 0V3a1 1 0 011.293-.707z"/><path d="M3 5a2 2 0 012-2h4a1 1 0 010 2H5v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H5a2 2 0 01-2-2V5z"/></svg></a>
+      </div>
+    </div>
+
+    <div class="relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-lg">
+      <div class="chromatic rounded-2xl"></div>
+      <h2 class="font-bold text-cyan-100">3) 출력/공유</h2>
+      <div class="lightbar"></div>
+      <div class="grid grid-cols-2 gap-2 mt-3 no-print">
+        <button id="btnCopy" class="neon-btn text-sm" disabled>요약 복사</button>
+        <button id="btnDownload" class="neon-btn text-sm" disabled>JSON 저장</button>
+        <button id="btnPNG" class="neon-btn col-span-2 text-sm" disabled>미리보기 PNG 저장</button>
+        <button onclick="window.print()" class="neon-btn col-span-2 text-sm">PDF/인쇄</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stage -->
+  <section class="lg:col-span-2 relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-2xl overflow-hidden">
+    <div class="chromatic rounded-2xl"></div>
+    <h2 class="font-bold text-cyan-100 flex items-center gap-3">미리보기 & 스캔
+      <span id="timecode" class="timecode text-xs px-2 py-1 rounded bg-black/50">TC 00:00:00.0</span>
+    </h2>
+    <div id="stage" class="mt-3 rounded-xl overflow-hidden relative">
+      <canvas id="imageCanvas" width="980" height="1225"></canvas>
+      <canvas id="overlayCanvas" width="980" height="1225" style="position:absolute; left:0; top:0"></canvas>
+      <canvas id="fxCanvas" width="980" height="1225" style="position:absolute; left:0; top:0; pointer-events:none"></canvas>
+      <div id="hudGrid" class="scan-grid"></div>
+      <div id="scanLine" class="scan-sweep" style="display:none"></div>
+      <div id="scanProg" class="scan-progress" style="display:none">
+        <div><span class="opacity-80">SCAN</span> <b id="scanPct">0%</b></div>
+        <div class="bar"><i id="scanBar"></i></div>
+      </div>
+    </div>
+    <div class="mt-3 flex items-center gap-3">
+      <div class="pulse-dot" id="statusDot" title="상태"></div>
+      <div id="statusText" class="text-sm text-cyan-200/80">대기 중… 사진을 올려주세요.</div>
+    </div>
+  </section>
+
+  <!-- Report -->
+  <section class="lg:col-span-3 relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-2xl">
+    <div class="chromatic rounded-2xl"></div>
+    <h2 class="font-bold text-cyan-100">분석 리포트</h2>
+    <div class="lightbar"></div>
+    <div id="report" class="mt-4 grid lg:grid-cols-4 gap-6">
+      <div class="lg:col-span-1">
+        <h3 class="uppercase tracking-wider text-cyan-200 text-sm">핵심 지표</h3>
+        <ul id="keyMetrics" class="mt-2 list-disc pl-5 text-cyan-50/90"></ul>
+      </div>
+      <div class="lg:col-span-1">
+        <h3 class="uppercase tracking-wider text-cyan-200 text-sm">심리 성향 요약(500자)</h3>
+        <p id="psy500" class="mt-2 text-cyan-50/90 whitespace-pre-wrap"></p>
+      </div>
+      <div class="lg:col-span-1">
+        <h3 class="uppercase tracking-wider text-cyan-200 text-sm">건강 관찰 요약(500자)</h3>
+        <p id="health500" class="mt-2 text-cyan-50/90 whitespace-pre-wrap"></p>
+      </div>
+      <div class="lg:col-span-1">
+        <h3 class="uppercase tracking-wider text-cyan-200 text-sm">비즈니스 포지션 요약(500자)</h3>
+        <p id="biz500" class="mt-2 text-cyan-50/90 whitespace-pre-wrap"></p>
+      </div>
+    </div>
+    <p class="text-[11px] text-cyan-200/60 mt-4">※ 본 결과는 이미지 기반 비의료 참고 분석(진단 아님)이며, 건강 관련 내용은 생활 습관 관찰에 한정됩니다.</p>
+  </section>
+
+  <!-- Step 2: Deep Agent Prompt -->
+  <section class="lg:col-span-3 relative rounded-2xl border border-cyan-400/20 bg-slate-900/60 p-4 shadow-2xl">
+    <div class="chromatic rounded-2xl"></div>
+    <h2 class="font-bold text-cyan-100">〈2단계 AI 에이젼트 심층분석 GPT 프롬프트〉</h2>
+    <p class="text-cyan-200/80 text-sm mt-1">스캔이 끝나면 아래에 약 1,500자 분량의 실측 기반 심층 프롬프트가 자동 생성됩니다. 복사 후 GPT AI 에이젼트에 붙여넣어 추가 분석을 진행하세요.</p>
+    <div class="lightbar"></div>
+    <textarea id="deepPrompt" class="w-full mt-3 p-3 rounded-xl bg-slate-900/70 border border-cyan-400/20 text-cyan-50 text-sm min-h-[240px]" readonly placeholder="스캔 완료 후 자동 생성됩니다."></textarea>
+    <div class="flex gap-2 mt-3">
+      <button id="btnCopyPrompt" class="neon-btn text-sm" disabled>프롬프트 복사</button>
+    </div>
+  </section>
+</main>
+
+<!-- MediaPipe FaceMesh -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+<script>
+/* ========= DOM ========= */
+const el = id=>document.getElementById(id);
+const fileInput = el('fileInput'), dropzone = el('dropzone');
+const btnScan=el('btnScan'), btnReset=el('btnReset'), btnToggleHud=el('btnToggleHud');
+const btnCopy=el('btnCopy'), btnDownload=el('btnDownload'), btnPNG=el('btnPNG');
+const btnCopyPrompt=el('btnCopyPrompt');
+const imageCanvas=el('imageCanvas'), overlayCanvas=el('overlayCanvas'), fxCanvas=el('fxCanvas');
+const scanLine=el('scanLine'), hudGrid=el('hudGrid');
+const scanProg=el('scanProg'), scanPct=el('scanPct'), scanBar=el('scanBar');
+const statusText=el('statusText'), statusDot=el('statusDot'), timecodeEl=el('timecode'), deepPromptEl=el('deepPrompt');
+const imgCtx=imageCanvas.getContext('2d');
+const ovCtx=overlayCanvas.getContext('2d');
+const fxCtx=fxCanvas.getContext('2d');
+
+let loadedImage=null, lastResults=null, metrics=null;
+
+/* ========= 오디오 ========= */
+let audioCtx=null, loopOsc=null, loopGain=null;
+function ensureAudio(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); }
+function beep(freq=1200, dur=0.08, type='sine', gain=0.04){
+  ensureAudio();
+  const t=audioCtx.currentTime; const o=audioCtx.createOscillator(); const g=audioCtx.createGain();
+  o.type=type; o.frequency.value=freq; g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+dur); o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+dur);
+}
+function startScanLoop(base=34){ ensureAudio();
+  loopOsc=audioCtx.createOscillator(); loopGain=audioCtx.createGain();
+  loopOsc.type='triangle'; loopOsc.frequency.setValueAtTime(base, audioCtx.currentTime);
+  loopGain.gain.setValueAtTime(0.022, audioCtx.currentTime);
+  loopOsc.connect(loopGain).connect(audioCtx.destination); loopOsc.start();
+}
+function setLoopFreq(f){ if(loopOsc) loopOsc.frequency.setValueAtTime(f, audioCtx.currentTime); }
+function stopScanLoop(){ if(loopOsc){ loopOsc.stop(); loopOsc.disconnect(); loopOsc=null; } if(loopGain){ loopGain.disconnect(); loopGain=null; } }
+
+/* ========= 타임코드 ========= */
+let tcReq=null, tcStart=0;
+function startTimecode(){
+  tcStart=performance.now();
+  const step=()=>{ const ms=performance.now()-tcStart; const s=Math.floor(ms/1000), cs=Math.floor((ms%1000)/100); const m=Math.floor(s/60), h=Math.floor(m/60);
+    const ss=(s%60).toString().padStart(2,'0'), mm=(m%60).toString().padStart(2,'0'), hh=h.toString().padStart(2,'0');
+    timecodeEl.textContent=`TC ${hh}:${mm}:${ss}.${cs}`; tcReq=requestAnimationFrame(step); };
+  tcReq=requestAnimationFrame(step);
+}
+function stopTimecode(){ if(tcReq) cancelAnimationFrame(tcReq); tcReq=null; }
+function setStatus(msg, ok=true){ statusText.textContent=msg; statusDot.style.background= ok? '#22c55e':'#ef4444'; }
+
+/* ========= 캔버스 크기 맞추기 ========= */
+function fitCanvasToImage(img){
+  const maxW=980; const scale=Math.min(1, maxW/img.width);
+  const w=Math.round(img.width*scale), h=Math.round(img.height*scale);
+  [imageCanvas, overlayCanvas, fxCanvas].forEach(c=>{ c.width=w; c.height=h; });
+  scanLine.style.width=w+'px'; scanLine.style.height=h+'px';
+  hudGrid.style.width=w+'px'; hudGrid.style.height=h+'px';
+  imgCtx.clearRect(0,0,w,h); imgCtx.drawImage(img,0,0,w,h); ovCtx.clearRect(0,0,w,h); fxCtx.clearRect(0,0,w,h);
+}
+
+/* ========= FaceMesh ========= */
+const faceMesh = new FaceMesh({ locateFile: (file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}` });
+faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:true, minDetectionConfidence:.5, minTrackingConfidence:.5 });
+faceMesh.onResults(r=>{ lastResults=r; });
+async function runFaceMeshOnImage(img){
+  const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;
+  const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+  await faceMesh.send({ image:c }); return lastResults;
+}
+
+/* ========= Metrics ========= */
+function distN(a,b){ const dx=a.x-b.x, dy=a.y-b.y; return Math.hypot(dx,dy); }
+function computeMetrics(landmarks){
+  const IDX={ LEO:33, REO:263, LEI:133, REI:362, nose:1, ML:61, MR:291, MT:13, MB:14, chin:152, fh:10, LC:234, RC:454 };
+  const L=k=>landmarks[IDX[k]];
+  const W=overlayCanvas.width, H=overlayCanvas.height, px=p=>({x:p.x*W, y:p.y*H});
+  const p={ LEO:px(L('LEO')), REO:px(L('REO')), LEI:px(L('LEI')), REI:px(L('REI')), nose:px(L('nose')),
+            ML:px(L('ML')), MR:px(L('MR')), MT:px(L('MT')), MB:px(L('MB')), chin:px(L('chin')), fh:px(L('fh')),
+            LC:px(L('LC')), RC:px(L('RC')) };
+
+  const faceWidth=distN(p.LC,p.RC), faceHeight=distN(p.fh,p.chin), whRatio=faceWidth/faceHeight;
+  const interocular=distN(p.LEI,p.REI), mouthWidth=distN(p.ML,p.MR);
+  const eyeToFaceRatio=interocular/faceWidth, mouthToFace=mouthWidth/faceWidth;
+  const noseToChin=distN(p.nose,p.chin), foreheadToNose=distN(p.fh,p.nose);
+  const thirds={ top:foreheadToNose, mid:distN(p.nose,{x:p.nose.x,y:(p.MT.y+p.MB.y)/2}), bottom:distN({x:p.nose.x,y:(p.MT.y+p.MB.y)/2}, p.chin) };
+  const phi=1.618, whToPhiDev= Math.abs((whRatio - (1/phi))/(1/phi));
+  const cx=(p.LC.x+p.RC.x)/2; const pairs=[[p.LEO,p.REO],[p.LEI,p.REI],[p.ML,p.MR],[p.LC,p.RC]];
+  const meanDiff= pairs.map(([a,b])=>Math.abs((cx-a.x)-(b.x-cx))).reduce((s,v)=>s+v,0)/pairs.length;
+  const symmetryScore=Math.max(0, 100 - (meanDiff/faceWidth)*100*4);
+  const eyeSlope=Math.atan2(p.REI.y-p.LEI.y, p.REI.x-p.LEI.x)*180/Math.PI;
+  const mouthSlope=Math.atan2(p.MR.y-p.ML.y, p.MR.x-p.ML.x)*180/Math.PI;
+  const tiltPenalty=Math.min(1, Math.abs(eyeSlope)/8);
+  const qualityScore=Math.max(0, 100 - tiltPenalty*30 - (meanDiff/faceWidth)*120);
+
+  return {
+    faceWidth:+faceWidth.toFixed(1), faceHeight:+faceHeight.toFixed(1), whRatio:+whRatio.toFixed(3),
+    interocular:+interocular.toFixed(1), eyeToFaceRatio:+eyeToFaceRatio.toFixed(3),
+    mouthWidth:+mouthWidth.toFixed(1), mouthToFace:+mouthToFace.toFixed(3),
+    verticalBalance:+(foreheadToNose/noseToChin).toFixed(3),
+    symmetryScore:+symmetryScore.toFixed(1),
+    chinDepth:+(noseToChin/distN(p.fh,p.chin)).toFixed(3),
+    eyeSlope:+eyeSlope.toFixed(2), mouthSlope:+mouthSlope.toFixed(2),
+    thirds: { top:+thirds.top.toFixed(1), mid:+thirds.mid.toFixed(1), bottom:+thirds.bottom.toFixed(1) },
+    phiDeviation:+whToPhiDev.toFixed(3), qualityScore:+qualityScore.toFixed(1),
+    keyY: { eye:(p.LEI.y+p.REI.y)/2, mouth:(p.MT.y+p.MB.y)/2, nose:p.nose.y, chin:p.chin.y }
+  };
+}
+
+/* ========= NEW: 실측치 생성 ========= */
+function buildMeasurements(lm){
+  const IDX={ LEO:33, REO:263, LEI:133, REI:362, nose:1, ML:61, MR:291, MT:13, MB:14, chin:152, fh:10, LC:234, RC:454 };
+  const W=overlayCanvas.width, H=overlayCanvas.height;
+  const px = p => ({x:p.x*W, y:p.y*H});
+  const L = k => lm[IDX[k]];
+
+  const P = {
+    LEO: px(L('LEO')), REO: px(L('REO')),
+    LEI: px(L('LEI')), REI: px(L('REI')),
+    nose: px(L('nose')),
+    ML: px(L('ML')), MR: px(L('MR')),
+    MT: px(L('MT')), MB: px(L('MB')),
+    chin: px(L('chin')), fh: px(L('fh')),
+    LC: px(L('LC')), RC: px(L('RC'))
+  };
+
+  const dist = (a,b)=>Math.hypot(a.x-b.x, a.y-b.y);
+  const faceWidth = dist(P.LC, P.RC);
+  const faceHeight = dist(P.fh, P.chin);
+  const cx = (P.LC.x + P.RC.x) / 2;
+
+  const interocular = dist(P.LEI, P.REI);
+  const mouthWidth = dist(P.ML, P.MR);
+  const mouthHeight = dist(P.MT, P.MB);
+  const thirds = {
+    top: dist(P.fh, P.nose),
+    mid: dist(P.nose, {x:(P.MT.x+P.MB.x)/2, y:(P.MT.y+P.MB.y)/2}),
+    bot: dist({x:(P.MT.x+P.MB.x)/2, y:(P.MT.y+P.MB.y)/2}, P.chin)
+  };
+
+  const midOffset = v => ({ px: v - cx, pct: ((v-cx)/faceWidth*100) });
+  const eyeMidX = (P.LEI.x + P.REI.x) / 2;
+  const mouthMidX = (P.ML.x + P.MR.x) / 2;
+
+  const asym = {
+    faceHalf: {
+      leftPx: cx - P.LC.x,
+      rightPx: P.RC.x - cx,
+      diffPx: (P.RC.x - cx) - (cx - P.LC.x),
+      diffPct: (((P.RC.x - cx) - (cx - P.LC.x)) / faceWidth) * 100
+    },
+    eyeLineTiltDeg: (Math.atan2(P.REI.y-P.LEI.y, P.REI.x-P.LEI.x)*180/Math.PI),
+    mouthLineTiltDeg: (Math.atan2(P.MR.y-P.ML.y, P.MR.x-P.ML.x)*180/Math.PI),
+    noseOffset: midOffset(P.nose.x),
+    eyeCenterOffset: midOffset(eyeMidX),
+    mouthCenterOffset: midOffset(mouthMidX)
+  };
+
+  function r(n, d=2){ return +n.toFixed(d); }
+
+  return {
+    canvas: {W,H},
+    face: { widthPx:r(faceWidth,1), heightPx:r(faceHeight,1) },
+    centers: { cx:r(cx,1) },
+    horiz: {
+      interocularPx: r(interocular,1),
+      interocularPerFaceW: r(interocular/faceWidth,3),
+      mouthWidthPx: r(mouthWidth,1),
+      mouthWidthPerFaceW: r(mouthWidth/faceWidth,3)
+    },
+    vert: {
+      faceHeightPx: r(faceHeight,1),
+      thirdsPx: { top:r(thirds.top,1), mid:r(thirds.mid,1), bot:r(thirds.bot,1) },
+      thirdsPct: { top:r(thirds.top/faceHeight,3), mid:r(thirds.mid/faceHeight,3), bot:r(thirds.bot/faceHeight,3) },
+      mouthHeightPx: r(mouthHeight,1),
+      mouthHeightPerFaceH: r(mouthHeight/faceHeight,3)
+    },
+    asym: {
+      faceHalf: {
+        leftPx: r(asym.faceHalf.leftPx,1),
+        rightPx: r(asym.faceHalf.rightPx,1),
+        diffPx: r(asym.faceHalf.diffPx,1),
+        diffPct: r(asym.faceHalf.diffPct,2)
+      },
+      eyeLineTiltDeg: r(asym.eyeLineTiltDeg,2),
+      mouthLineTiltDeg: r(asym.mouthLineTiltDeg,2),
+      noseOffsetPx: r(asym.noseOffset.px,1),
+      noseOffsetPct: r(asym.noseOffset.pct,2),
+      eyeCenterOffsetPx: r(asym.eyeCenterOffset.px,1),
+      eyeCenterOffsetPct: r(asym.eyeCenterOffset.pct,2),
+      mouthCenterOffsetPx: r(asym.mouthCenterOffset.px,1),
+      mouthCenterOffsetPct: r(asym.mouthCenterOffset.pct,2)
+    }
+  };
+}
+
+/* ========= HUD / Targets ========= */
+function drawFrame(){ ovCtx.save(); ovCtx.strokeStyle='rgba(0,229,255,.6)'; ovCtx.lineWidth=2; ovCtx.strokeRect(8.5,8.5, overlayCanvas.width-17, overlayCanvas.height-17); ovCtx.restore(); }
+function drawLineAbs(y, color='rgba(0,229,255,.95)', lw=2){ const W=overlayCanvas.width;
+  ovCtx.save(); ovCtx.strokeStyle=color; ovCtx.setLineDash([0]); ovCtx.lineWidth=lw; ovCtx.beginPath(); ovCtx.moveTo(8,y); ovCtx.lineTo(W-8,y); ovCtx.stroke(); ovCtx.restore(); }
+function drawCenter(){ const W=overlayCanvas.width, H=overlayCanvas.height;
+  ovCtx.save(); ovCtx.strokeStyle='rgba(124,58,237,.9)'; ovCtx.setLineDash([10,8]); ovCtx.lineWidth=1.5;
+  ovCtx.beginPath(); ovCtx.moveTo(W*0.5, 0); ovCtx.lineTo(W*0.5, H); ovCtx.stroke(); ovCtx.restore();
+}
+function drawTarget(x,y,label,val){
+  ovCtx.save();
+  ovCtx.translate(x,y);
+  ovCtx.strokeStyle='rgba(0,229,255,.9)'; ovCtx.lineWidth=1.5;
+  ovCtx.beginPath(); ovCtx.arc(0,0,14,0,Math.PI*2); ovCtx.stroke();
+  ovCtx.beginPath(); ovCtx.arc(0,0,22,0,Math.PI*2); ovCtx.setLineDash([4,3]); ovCtx.stroke();
+  ovCtx.setLineDash([]);
+  ovCtx.beginPath(); ovCtx.moveTo(-28,0); ovCtx.lineTo(-6,0); ovCtx.moveTo(6,0); ovCtx.lineTo(28,0); ovCtx.moveTo(0,-28); ovCtx.lineTo(0,-6); ovCtx.moveTo(0,6); ovCtx.lineTo(0,28); ovCtx.stroke();
+  const rx=34, ry=-34, w=120, h=32;
+  ovCtx.fillStyle='rgba(2,6,23,.7)'; ovCtx.strokeStyle='rgba(0,229,255,.45)'; ovCtx.lineWidth=1;
+  ovCtx.beginPath(); ovCtx.roundRect(rx, ry, w, h, 6); ovCtx.fill(); ovCtx.stroke();
+  ovCtx.fillStyle='rgba(226,232,240,.95)'; ovCtx.font='700 11px ui-monospace, monospace'; ovCtx.fillText(label, rx+8, ry+12);
+  ovCtx.fillStyle='rgba(125,211,252,.95)'; ovCtx.font='700 12px ui-monospace, monospace'; ovCtx.fillText(val, rx+8, ry+24);
+  ovCtx.restore();
+}
+
+/* ========= FX: Lens Flare Only ========= */
+function renderFX(yNorm){
+  const W=fxCanvas.width, H=fxCanvas.height;
+  const y=yNorm*H;
+  fxCtx.clearRect(0,0,W,H);
+  fxCtx.globalCompositeOperation='lighter';
+  const grad=fxCtx.createLinearGradient(0,y,W,y);
+  grad.addColorStop(0, 'rgba(0,229,255,0)');
+  grad.addColorStop(0.5, 'rgba(0,229,255,0.32)');
+  grad.addColorStop(1, 'rgba(124,58,237,0)');
+  fxCtx.fillStyle=grad;
+  fxCtx.fillRect(0, y-1.5, W, 3);
+  for(let r=26; r<=66; r+=20){
+    fxCtx.beginPath();
+    fxCtx.strokeStyle=`rgba(0,229,255,${0.25 - (r-26)*0.004})`;
+    fxCtx.lineWidth=1.5;
+    fxCtx.arc(W*0.5, y, r, 0, Math.PI*2);
+    fxCtx.stroke();
+  }
+  const g=fxCtx.createRadialGradient(W*0.5, y, 0, W*0.5, y, 120);
+  g.addColorStop(0, 'rgba(0,229,255,.25)');
+  g.addColorStop(1, 'rgba(0,229,255,0)');
+  fxCtx.fillStyle=g;
+  fxCtx.beginPath(); fxCtx.ellipse(W*0.5, y, 220, 70, 0, 0, Math.PI*2); fxCtx.fill();
+  fxCtx.globalAlpha=1; fxCtx.globalCompositeOperation='source-over';
+}
+
+/* ========= 500자 요약 ========= */
+function clampLen(s, min, max){ if(s.length>max) return s.slice(0, max-1)+'…'; if(s.length<min) return s + ' '.repeat(min - s.length); return s; }
+function makePsy500(m){
+  const sym=m.symmetryScore, wh=m.whRatio, eye=m.eyeToFaceRatio, mouth=m.mouthToFace, tilt=Math.abs(m.eyeSlope), vb=m.verticalBalance;
+  let s=`대칭성 ${sym}점과 형태비 ${wh}는 안정적 인상과 균형 감각을 보여줍니다. 눈/얼굴 비(${eye})와 입/얼굴 비(${mouth})의 조합은 정보 처리 및 대화 선호를 가늠하게 합니다. `;
+  s+=(sym>=80?`정합성과 체계성을 선호하는 계획 주도형 리더십이 발휘되기 쉬우며, `:`독창성과 표현력이 강점으로 유연한 협업에서 존재감이 도드라집니다. `);
+  s+= (mouth>=0.34?`사례 기반 설득과 스토리텔링이 효과적이며, `:`핵심 요약과 구조화된 메시지에 집중력이 높습니다. `);
+  s+= `세로균형(${vb})은 사고–소통–실행의 전이를 매끄럽게 만들고, 시선 기울기(${tilt}°)는 상황 적응형 에너지로 읽힙니다. `;
+  s+= `권장 커뮤니케이션은 ‘핵심→근거→사례→다음 단계’ 4스텝이며, 시각 자료에는 수치·비율·전후 비교를 결합해 신뢰를 축적하세요.`;
+  return clampLen(s, 460, 520);
+}
+function makeHealth500(m){
+  let flags=[]; if(m.symmetryScore<55) flags.push('자세/근긴장 비대칭 관찰'); if(Math.abs(m.eyeSlope)>4) flags.push('경추·견갑 정렬 체크');
+  let s=`이미지 관찰 기반 생활 습관 힌트(의료 진단 아님)입니다. 품질/정면성 ${m.qualityScore}, 대칭 ${m.symmetryScore}, 눈/입 기울기(${m.eyeSlope}°/${m.mouthSlope}°)는 화면 배치, 좌우 사용 습관, 씹기 패턴의 편중 가능성을 시사합니다. `;
+  s+= `세로 비(${m.verticalBalance})와 턱 비(${m.chinDepth})는 호흡 패턴·교근 긴장과 연동될 수 있습니다. `;
+  s+= `권장 루틴: 30–60분마다 목/흉곽 스트레칭, 양측 균형 씹기, 화면 정면 맞춤·눈높이 정렬, 수분/수면 위생, 가벼운 유산소 및 흉곽 확장 호흡. `;
+  s+= (flags.length?`체크 포인트: ${flags.join(', ')}. `:'');
+  s+= `이미지 각도가 크면 지표가 왜곡될 수 있으므로 정면 재촬영을 권합니다.`;
+  return clampLen(s, 460, 520);
+}
+function makeBiz500(m){
+  const pos=(m.symmetryScore>=80 && m.whRatio<1? '정밀기획·품질관리':'브랜딩·세일즈/프리젠스');
+  let s=`데이터 조합을 바탕으로 권장 포지셔닝은 “${pos}”입니다. 대칭 ${m.symmetryScore}, 형태비 ${m.whRatio}, 눈/입 비 ${m.eyeToFaceRatio}/${m.mouthToFace}는 `;
+  s+= (m.mouthToFace>=0.34?`스토리·사례 중심 설득형 화법에 강점을, `:`키메시지 압축·결론 우선 보고에 강점을 `);
+  s+= (m.eyeToFaceRatio>=0.22?`관찰·공감 기반 리딩 역량을 `:`논리 압축과 신속한 의사결정을 `) + `시사합니다. `;
+  s+= `피치 덱은 ‘문제→통찰→솔루션→성과/지표→요청(CTA)’ 순서를 추천하며, 10초 내 신뢰·이익·다음 단계를 명확히 제시하세요. `;
+  s+= `현장 전술: 개막 20초 아이컨택→ 수치 3개 하이라이트→ 전후 비교→ 리스크/완화 1장→ 구체적 다음 행동(파일 공유·미팅 설정).`;
+  return clampLen(s, 460, 520);
+}
+function fillKeyMetrics(m){
+  const key=el('keyMetrics'); key.innerHTML='';
+  const items=[
+    ['품질/정면성 (0~100)', m.qualityScore],
+    ['좌우 대칭 (0~100)', m.symmetryScore],
+    ['형태 비 (W/H)', m.whRatio],
+    ['눈 간격/얼굴폭', m.eyeToFaceRatio],
+    ['입 폭/얼굴폭', m.mouthToFace],
+    ['세로 균형 (이마→코 / 코→턱)', m.verticalBalance],
+    ['얼굴의 3등분(px)', `${m.thirds.top} / ${m.thirds.mid} / ${m.thirds.bottom}`],
+    ['턱 깊이 비', m.chinDepth],
+    ['눈 라인 기울기 (°)', m.eyeSlope],
+    ['입 라인 기울기 (°)', m.mouthSlope],
+    ['황금비 편차', m.phiDeviation]
+  ];
+  items.forEach(([label,val])=>{
+    const li=document.createElement('li'); li.innerHTML=`<span class="font-semibold">${label}</span>: <span class="tabular-nums">${val}</span>`;
+    key.appendChild(li);
+  });
+}
+
+/* ========= 2단계 프롬프트(실측 기반, ~1500자) ========= */
+function makeDeepPrompt1500(m, d){
+  const min=1450, max=1550;
+  const header =
+`아래는 단일 정면 얼굴 이미지에서 추출한 '실측 데이터'입니다. 나열된 값은 픽셀(px) 또는 얼굴폭/얼굴높이 기준 정규화 비율입니다. 이 수치를 1차 근거로 삼아, 요청 항목을 한국어로 정밀·중립 톤으로 기술해 주세요. 수치가 직접 제공되지 않은 항목은 본 데이터와 형태비례학(수직 3등분/수평 정렬/중선 기준 좌우대칭) 원리에 따라 추론 근거를 명시하세요.
+
+[실측 요약]
+- 캔버스: ${d.canvas.W}×${d.canvas.H}px, 얼굴: 폭 ${d.face.widthPx}px / 높이 ${d.face.heightPx}px
+- 수평(정규화): 눈간격 ${d.horiz.interocularPx}px (${d.horiz.interocularPerFaceW}×얼굴폭), 입폭 ${d.horiz.mouthWidthPx}px (${d.horiz.mouthWidthPerFaceW}×얼굴폭)
+- 수직: 상/중/하안면(px) = ${d.vert.thirdsPx.top} / ${d.vert.thirdsPx.mid} / ${d.vert.thirdsPx.bot} (비율 = ${d.vert.thirdsPct.top}/${d.vert.thirdsPct.mid}/${d.vert.thirdsPct.bot})
+- 입높이: ${d.vert.mouthHeightPx}px (${d.vert.mouthHeightPerFaceH}×얼굴높이)
+- 비대칭(중선 기준): 좌·우 반폭(px) ${d.asym.faceHalf.leftPx} / ${d.asym.faceHalf.rightPx}, 차이 ${d.asym.faceHalf.diffPx}px (${d.asym.faceHalf.diffPct}%)
+- 중선 오프셋(px/%): 눈중심 ${d.asym.eyeCenterOffsetPx}px (${d.asym.eyeCenterOffsetPct}%), 코 ${d.asym.noseOffsetPx}px (${d.asym.noseOffsetPct}%), 입중심 ${d.asym.mouthCenterOffsetPx}px (${d.asym.mouthCenterOffsetPct}%)
+- 기울기(°): 눈선 ${d.asym.eyeLineTiltDeg}, 입선 ${d.asym.mouthLineTiltDeg}
+- 품질/정면성 ${m.qualityScore}, 좌우대칭 ${m.symmetryScore}, 형태비(W/H) ${m.whRatio}, 눈/얼굴 ${m.eyeToFaceRatio}, 입/얼굴 ${m.mouthToFace}, 세로균형 ${m.verticalBalance}, 턱비 ${m.chinDepth}, 황금비 편차 ${m.phiDeviation}
+
+[요청 분석 항목]
+1) 얼굴의 비대칭 요소(좌/우 폭, 눈·입 중심선 대비, 윤곽 좌우 차이)와 시각적 영향
+2) 수직 계측(이마–코–턱의 3등분 균형, 상·중·하안면 비와 의미)
+3) 수평 계측(눈·코·입의 좌우 정렬, 기울기와 표정·자세 연관성)
+4) 얼굴 형태비례학에 근거한 눈썹 크기와 모양(아치/평행/각도) 및 인상
+5) 눈 크기(좌/우 비교, 안검 노출), 검은자위(홍채) 크기 또는 비대칭의 함의
+6) 코의 형태와 길이(비주–비첨–비익), 코의 상대 크기와 비율
+7) 콧구멍(비공) 크기·형상·노출 각도의 균형
+8) 귀의 크기·높이(눈–코 기준선 대비), 형태 특징
+9) 인중의 길이와 입과의 비율
+10) 입의 형태·크기, 입술 두께(상·하 비)와 정렬
+11) 턱선(각도·돌출·대칭)과 하악의 균형
+12) 얼굴 뼈의 형태(광대·하악각·이마 곡률)와 볼륨 분포
+13) 얼굴 주름(미간·눈가·팔자 등)의 위치/깊이/대칭성
+
+[작성 지침]
+- 각 항목을 소제목 → 관찰 근거(위 실측값 인용) → 추론(형태비례학/광학) → 의미/활용 팁으로 기술.
+- 과장 금지, 단정 대신 “~로 해석될 수 있음” 사용. 의료 판단 금지.
+- 촬영 각도/조명/렌즈로 인한 왜곡 가능성, 재촬영 권고 조건 명시.
+- 마지막에 3줄 요약: 핵심 비대칭, 핵심 비율, 이미지 품질 주의점.
+`;
+  let s = header;
+  const filler = '\\n[참조 원리] 상대비(얼굴폭·높이 대비), 중선 편차, 기울기 각도를 함께 제시해 일관된 스케일로 서술하세요.';
+  while(s.length < min) s += filler;
+  if(s.length > max) s = s.slice(0, max-1) + '…';
+  return s;
+}
+
+/* ========= UI ========= */
+function handleFiles(files){
+  const f=files && files[0]; if(!f) return;
+  const img=new Image();
+  img.onload=()=>{ loadedImage=img; fitCanvasToImage(img); setStatus('이미지 로드 완료. 스캔을 시작하세요.'); btnScan.disabled=false; };
+  img.onerror=()=>setStatus('이미지를 읽을 수 없습니다. 다른 파일로 시도해주세요.', false);
+  img.src=URL.createObjectURL(f);
+}
+fileInput.addEventListener('change', e=>handleFiles(e.target.files));
+dropzone.addEventListener('click',()=>fileInput.click());
+dropzone.addEventListener('dragover',e=>{e.preventDefault(); dropzone.classList.add('border-cyan-300/60');});
+dropzone.addEventListener('dragleave',()=>dropzone.classList.remove('border-cyan-300/60'));
+dropzone.addEventListener('drop',e=>{e.preventDefault(); dropzone.classList.remove('border-cyan-300/60'); handleFiles(e.dataTransfer.files);});
+btnToggleHud.addEventListener('click',()=>{ const v=hudGrid.style.display!=='none'; hudGrid.style.display=v?'none':'block'; });
+
+/* ========= 타임라인 ========= */
+function easeMulti(p){
+  if(p<0.12) return p*0.25;
+  if(p<0.82){ const q=(p-0.12)/(0.70); return 0.03 + (0.82-0.03)*(q*q*(3-2*q)); }
+  const r=(p-0.82)/0.18; return 0.82 + (1-0.82)*(1- (1-r)*(1-r));
+}
+function drawScanningOverlay(yNorm, seedTick, lm, m){
+  const W=overlayCanvas.width, H=overlayCanvas.height, y = Math.max(0, Math.min(H, yNorm*H));
+  ovCtx.clearRect(0,0,W,H); drawFrame(); drawCenter();
+  drawLineAbs(y);
+  ovCtx.fillStyle='rgba(148,163,184,.9)';
+  for(let x=16; x<W-16; x+=48){ ovCtx.fillRect(x, y-6, 1, 12); }
+  if(m){
+    const tol=10;
+    const triggers=[
+      { y:m.keyY.eye*H, label:'EYES', val:`IO/WD ${m.eyeToFaceRatio}`, x: W*0.30 },
+      { y:m.keyY.nose*H, label:'NOSE', val:`TILT ${m.eyeSlope}°`, x: W*0.50 },
+      { y:m.keyY.mouth*H, label:'MOUTH', val:`MW/WD ${m.mouthToFace}`, x: W*0.70 },
+      { y:m.keyY.chin*H, label:'SYMM', val:`${m.symmetryScore}`, x: W*0.60 }
+    ];
+    triggers.forEach(t=>{ if(Math.abs(y - t.y) <= tol){ drawTarget(t.x, t.y, t.label, t.val); } });
+  }
+  const rnd=(a,b)=>a + Math.sin(seedTick*0.01 + a*13.37 + b*7.11)*0.5*(b-a);
+  const blocks=[
+    {x:W*0.12,label:'SYMM', val:(m? m.symmetryScore : (70 + rnd(0,25)).toFixed(1))},
+    {x:W*0.36,label:'EYE/WD', val:(m? m.eyeToFaceRatio : (0.20 + rnd(0,0.08)).toFixed(3))},
+    {x:W*0.62,label:'MOUTH', val:(m? m.mouthToFace : (0.30 + rnd(0,0.10)).toFixed(3))},
+    {x:W*0.82,label:'TILT°', val:(m? m.eyeSlope : (rnd(-3,6)).toFixed(2))}
+  ];
+  ovCtx.save();
+  blocks.forEach((b,i)=>{
+    const w=84, h=28; const rx=b.x-w/2, ry=y + (i%2? -40:16);
+    ovCtx.fillStyle='rgba(2,6,23,.65)'; ovCtx.strokeStyle='rgba(0,229,255,.45)'; ovCtx.lineWidth=1;
+    ovCtx.beginPath(); ovCtx.roundRect(rx, ry, w, h, 6); ovCtx.fill(); ovCtx.stroke();
+    ovCtx.fillStyle='rgba(226,232,240,.95)'; ovCtx.font='700 11px ui-monospace, monospace'; ovCtx.fillText(b.label, rx+8, ry+12);
+    ovCtx.fillStyle='rgba(125,211,252,.95)'; ovCtx.font='700 12px ui-monospace, monospace'; ovCtx.fillText(b.val, rx+8, ry+24);
+  });
+  ovCtx.restore();
+}
+async function scanTimeline10s(){
+  const D=10000; const W=overlayCanvas.width, H=overlayCanvas.height;
+  scanLine.style.display='block'; scanLine.style.opacity=0.95; scanLine.style.transform='translateY(-110%)';
+  scanProg.style.display='block';
+  setStatus('스캔 중… 락온 ▶ 스윕 ▶ 분석 HUD 전개'); startTimecode(); startScanLoop(34);
+  el('stage').classList.add('jc'); setTimeout(()=>el('stage').classList.remove('jc'), 450);
+  beep(1800,.08,'square',.05); setTimeout(()=>beep(900,.06,'sawtooth',.04),140);
+
+  let lm=null, mtr=null, analysisError=null;
+  const analysisPromise=(async()=>{
+    try{
+      const results=await runFaceMeshOnImage(loadedImage);
+      if(!results || !results.multiFaceLandmarks || results.multiFaceLandmarks.length===0) throw new Error('얼굴 미검출');
+      lm = results.multiFaceLandmarks[0]; mtr = computeMetrics(lm);
+    }catch(e){ analysisError=e; }
+  })();
+
+  let start=performance.now(), raf=null;
+  const tick=()=>{
+    const now=performance.now(); let t=now-start; if(t>D) t=D;
+    const p=t/D, q=easeMulti(p);
+    const yPx=-H*1.10 + (H*2.20)*q;
+    scanLine.style.transform=`translateY(${yPx}px)`;
+    const pct=Math.round(p*100); scanPct.textContent=pct+'%'; scanBar.style.width=pct+'%';
+    setLoopFreq(34 + 10*q);
+    renderFX(q);
+    drawScanningOverlay(q, t/16.7, lm, mtr);
+    if(pct===25||pct===50||pct===75) beep(1200,.06,'triangle',.045);
+
+    if(t<D){ raf=requestAnimationFrame(tick); }
+    else{
+      (async()=>{
+        await analysisPromise;
+        if(analysisError){
+          scanLine.style.display='none'; scanProg.style.display='none'; stopScanLoop(); stopTimecode();
+          ovCtx.clearRect(0,0,W,H); fxCtx.clearRect(0,0,W,H);
+          setStatus('얼굴을 찾지 못했습니다. 정면 사진으로 다시 시도해주세요.', false);
+          beep(240,.2,'sawtooth',.06); return;
+        }
+        beep(1200,.07,'triangle',.05); setTimeout(()=>beep(1600,.07,'triangle',.05), 90);
+        ovCtx.clearRect(0,0,W,H); drawFrame(); drawCenter();
+        drawLineAbs(mtr.keyY.eye*H,'rgba(0,229,255,.6)',1.5);
+        drawLineAbs(mtr.keyY.mouth*H,'rgba(148,163,184,.9)',1.5);
+        drawLineAbs(mtr.keyY.chin*H,'rgba(100,116,139,.8)',1.2);
+        drawTarget(W*0.30, mtr.keyY.eye*H, 'EYES', `IO/WD ${mtr.eyeToFaceRatio}`);
+        drawTarget(W*0.70, mtr.keyY.mouth*H, 'MOUTH', `MW/WD ${mtr.mouthToFace}`);
+        drawTarget(W*0.50, mtr.keyY.nose*H, 'NOSE', `TILT ${mtr.eyeSlope}°`);
+        drawTarget(W*0.60, mtr.keyY.chin*H, 'SYMM', `${mtr.symmetryScore}`);
+
+        metrics=mtr; fillKeyMetrics(metrics);
+        el('psy500').textContent=makePsy500(metrics);
+        el('health500').textContent=makeHealth500(metrics);
+        el('biz500').textContent=makeBiz500(metrics);
+
+        // 실측치 생성 → 1500자 프롬프트 생성
+        const details = buildMeasurements(lm);
+        deepPromptEl.value = makeDeepPrompt1500(metrics, details);
+        btnCopyPrompt.disabled = false;
+
+        enableExports(true); setStatus('분석 완료! 3종 요약 & 실측 기반 2단계 GPT 프롬프트가 준비되었습니다.');
+        setTimeout(()=>{ scanLine.style.display='none'; scanProg.style.display='none'; stopScanLoop(); stopTimecode(); }, 600);
+      })();
+    }
+  };
+  raf=requestAnimationFrame(tick);
+}
+
+/* ========= Export ========= */
+function enableExports(on){ btnCopy.disabled=btnDownload.disabled=btnPNG.disabled=!on; }
+btnCopy.addEventListener('click', async ()=>{
+  if(!metrics) return;
+  const text=`유럽얼굴분석 요약(핵심)\n- 품질/정면성: ${metrics.qualityScore}\n- 대칭: ${metrics.symmetryScore}\n- 형태비(W/H): ${metrics.whRatio}\n- 눈/얼굴: ${metrics.eyeToFaceRatio}\n- 입/얼굴: ${metrics.mouthToFace}\n- 세로균형: ${metrics.verticalBalance}\n- 3등분(px): ${metrics.thirds.top}/${metrics.thirds.mid}/${metrics.thirds.bottom}`;
+  try{ await navigator.clipboard.writeText(text); setStatus('요약을 클립보드에 복사했습니다.'); } catch{ setStatus('복사 실패(HTTPS 권장).', false); }
+});
+btnDownload.addEventListener('click',()=>{
+  if(!metrics) return;
+  const blob=new Blob([JSON.stringify({ createdAt:new Date().toISOString(), metrics }, null, 2)], {type:'application/json'});
+  const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='europe-face-analysis.json'; a.click(); URL.revokeObjectURL(url);
+});
+btnPNG.addEventListener('click',()=>{
+  if(!loadedImage) return;
+  const w=imageCanvas.width, h=imageCanvas.height, out=document.createElement('canvas'); out.width=w; out.height=h; const ctx=out.getContext('2d');
+  ctx.drawImage(imageCanvas,0,0); ctx.drawImage(overlayCanvas,0,0);
+  // ctx.drawImage(fxCanvas,0,0); // 필요시 포함
+  out.toBlob((blob)=>{ const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='face-hud.png'; a.click(); URL.revokeObjectURL(url); }, 'image/png');
+});
+btnCopyPrompt.addEventListener('click', async ()=>{
+  try{ await navigator.clipboard.writeText(deepPromptEl.value); setStatus('2단계 GPT 프롬프트를 복사했습니다.'); }
+  catch{ setStatus('프롬프트 복사 실패(HTTPS 권장).', false); }
+});
+
+/* ========= Buttons ========= */
+btnScan.addEventListener('click',()=>{ if(!loadedImage) return; scanTimeline10s(); });
+btnReset.addEventListener('click',()=>{
+  imgCtx.clearRect(0,0,imageCanvas.width,imageCanvas.height);
+  ovCtx.clearRect(0,0,overlayCanvas.width,overlayCanvas.height);
+  fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+  loadedImage=null; lastResults=null; metrics=null; btnScan.disabled=true; enableExports(false);
+  deepPromptEl.value=''; btnCopyPrompt.disabled=true;
+  setStatus('대기 중… 사진을 올려주세요.'); timecodeEl.textContent='TC 00:00:00.0';
+  stopScanLoop(); stopTimecode(); scanLine.style.display='none'; scanProg.style.display='none';
+});
+</script>
+</body>
+</html>
